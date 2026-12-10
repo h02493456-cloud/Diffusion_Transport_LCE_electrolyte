@@ -1,5 +1,5 @@
 """
-nlc.py  --  FEniCSx (dolfinx 0.9.x) routines used by all weekly scripts.
+nlc.py  --  FEniCSx (dolfinx 0.9.x) routines used by all scripts in this project.
 
   build_mesh        gmsh mesh of  [electrolyte above a rough Li interface y=h(x)]
   tag_facets        facet tags for simple (rectangle / interval) test meshes
@@ -30,7 +30,7 @@ COMM = MPI.COMM_SELF
 DTS = (1.0, 10.0, 100.0, 1.0e3, 1.0e4)     # implicit-Euler pseudo-time steps (reduced units)
 
 
-# ----------------------------------------------------------------------------- meshing
+# ---------------------------------- meshing-------------------------------------------
 def build_mesh(x, h, H=1.0, h_min=0.02, h_max=0.12, dist_max=0.6):
     """Electrolyte domain: bottom = spline through (x,h) (Li interface), top = line y=H."""
     gmsh.initialize()
@@ -87,7 +87,7 @@ def tag_facets(msh, markers):
     return dmesh.meshtags(msh, fdim, idx[o], val[o])
 
 
-# ----------------------------------------------------------------------------- Q-tensor
+# -------------------------------Q-tensor---------------------------------------------- 
 def Qmat(c):
     """3x3 symmetric traceless matrix from 5 independent components (list/UFL vector)."""
     return ufl.as_matrix([[c[0], c[1], c[2]],
@@ -185,7 +185,7 @@ def solve_Q(msh, ft, xi, dirichlet, weak=None, q0_fn=None, eps_escape=1e-3,
     q = fem.Function(V)
     fdim = msh.topology.dim - 1
     gdim = msh.geometry.dim
-    # ---- initial guess
+    # ---- initial guess----
     if q0_fn is None:
         q0 = Q5_from_n(dirichlet[0][1])
         rng = np.random.default_rng(1)
@@ -203,7 +203,7 @@ def solve_Q(msh, ft, xi, dirichlet, weak=None, q0_fn=None, eps_escape=1e-3,
         g.interpolate(lambda x, qb=qb: np.tile(qb[:, None], (1, x.shape[1])))
         dofs = fem.locate_dofs_topological(V, fdim, ft.find(tag))
         bcs.append(fem.dirichletbc(g, dofs))
-    # ---- energy
+    # ---- energy-------
     Aa, Bb, Cc = (fem.Constant(msh, default_scalar_type(c[k])) for k in ("A", "B", "C"))
     Ll = fem.Constant(msh, default_scalar_type(c["L"]))
     Qm = Qmat([q[i] for i in range(5)])
@@ -244,7 +244,7 @@ def nodal_S_n(q):
     return 1.5 * w[:, -1], v[:, :, -1]
 
 
-# ----------------------------------------------------------------------------- director-only model
+# ------------------------------------ director-only model-----------------------------------------
 def solve_theta(msh, ft, xi, Omega, pretilt_deg, top="planar", dts=DTS, verbose=False):
     """In-plane one-constant director n=(cos th, sin th): E = K/2 |grad th|^2 + W_RP/2 sin^2(th - th_e).
     th_e = alpha - pretilt, alpha = tangent angle. top: 'planar' (th=0) or 'homeotropic' (th=-pi/2).
@@ -272,7 +272,7 @@ def solve_theta(msh, ft, xi, Omega, pretilt_deg, top="planar", dts=DTS, verbose=
     return th
 
 
-# ----------------------------------------------------------------------------- transport
+# ------------------------------------- transport----------------------------------------
 def solve_transport(msh, ft, Qxx, Qxy, Qyy, r, Wa, return_phi=False):
     """Steady current problem: div(D grad phi)=0 in the electrolyte,
          phi = 1 on the top (counter) electrode,
@@ -301,7 +301,7 @@ def solve_transport(msh, ft, Qxx, Qxy, Qyy, r, Wa, return_phi=False):
     return (out + (ph,)) if return_phi else out
 
 
-# ----------------------------------------------------------------------------- one full case
+# ----------------------------------- one full case------------------------------------------
 def run_case(x, h, xi, Omega, pretilt_deg, top, r, Wa, H=1.0, model="Q",
              margin=0.5, thr=1.5, hmin_cap=(0.012, 0.05), return_fields=False):
     """profile (x,h) -> mesh -> orientation field (Q or theta) -> anisotropic transport -> metrics."""
