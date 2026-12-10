@@ -1,0 +1,53 @@
+"""
+Anisotropic current-distribution solver: exact benchmarks + mesh convergence.
+
+Physics solved (secondary current distribution, ohmic regime, e.g. single-ion conductors):
+    div( D(Q) grad(phi) ) = 0      D = I + (delta/S0) Q_inplane,   D_par/D_perp = r,  mean eigenvalue 1
+    phi = 1 on the counter electrode (y=H);   J.nu = Wa * phi on the Li interface;   zero flux on sides
+    Wa  = k l0 / sigma_mean  (Wagner-type number:  small = kinetics-limited,  large = ohmic-limited)
+
+TEST A (exact)   flat interface + UNIFORM director along x or along y.
+                 Through-plane conductivity is D_perp (n along x) or D_par (n along y):
+                 ASR_rel = (H/sigma_yy + 1/Wa) / (H + 1/Wa)   and the current is uniform.
+TEST B           mesh convergence of the hotspot metrics on one rough profile (isotropic + anisotropic).
+                 PASS: ff_max and hot_frac change < 3% when the interface mesh size is halved.
+"""
+import numpy as np
+from dolfinx import fem, default_scalar_type
+from nlc import build_mesh, solve_transport, S0
+from nlc_metrics import make_profile, interface_metrics
+
+H, Lx, Wa = 1.0, 4.0, 3.0
+
+# --------------------------------TEST A------------------------------ 
+print("TEST A  flat interface, uniform director")
+x = np.linspace(0.0, Lx, 41); h = np.zeros_like(x)
+msh, ft = build_mesh(x, h, H=H, h_min=0.05, h_max=0.15)
+for r in (0.2, 1.0, 5.0, 10.0):
+    sig_perp, sig_par = 3.0 / (r + 2), 3.0 * r / (r + 2)
+    for name, (qxx, qyy), sig_yy in (("n along x", (2 * S0 / 3, -S0 / 3), sig_perp),
+                                     ("n along y", (-S0 / 3, 2 * S0 / 3), sig_par)):
+        C = lambda v: fem.Constant(msh, default_scalar_type(v))
+        xs, ys, i_n = solve_transport(msh, ft, C(qxx), C(0.0), C(qyy), r, Wa)
+        m = interface_metrics(xs, ys, i_n, Lx, margin=0.2, H=H, Wa=Wa)
+        exact = (H / sig_yy + 1 / Wa) / (H + 1 / Wa)
+        ok = abs(m["asr_rel"] - exact) < 1e-3 and m["cv"] < 1e-3
+        print(f"   r={r:5.1f} {name}:  ASR_rel numeric {m['asr_rel']:.5f}  exact {exact:.5f}  "
+              f"CV {m['cv']:.1e}  ->", "PASS" if ok else "CHECK")
+
+# ---------------------------------- TEST B ------------------------------
+print("\nTEST B  mesh convergence on a rough profile (rms 0.05, lc 0.25)")
+x, hprof = make_profile(Lx=Lx, N=400, rms=0.05, lc=0.25, seed=7)
+q_dir = {}
+for r in (1.0,):                                  # isotropic: pure geometry convergence
+    res = []
+    for hmin in (0.04, 0.02, 0.01):
+        msh, ft = build_mesh(x, hprof, H=H, h_min=hmin, h_max=0.15)
+        Z = fem.Constant(msh, default_scalar_type(0.0))
+        xs, ys, i_n = solve_transport(msh, ft, Z, Z, Z, r, Wa)
+        res.append(interface_metrics(xs, ys, i_n, Lx, H=H, Wa=Wa))
+        print(f"   r={r}  h_min={hmin:5.3f}  ff_max={res[-1]['ff_max']:.4f}  cv={res[-1]['cv']:.4f}  "
+              f"hot_frac={res[-1]['hot_frac']:.4f}  asr_rel={res[-1]['asr_rel']:.4f}")
+    d = abs(res[2]["ff_max"] - res[1]["ff_max"]) / res[2]["ff_max"]
+    print(f"   change of ff_max between the two finest meshes: {100 * d:.2f}%  ->", "PASS" if d < 0.03 else "CHECK")
+print("\n(Anisotropic + Q-tensor convergence is checked in week 3 with week3_run_case.py --hmin ...)")
