@@ -9,7 +9,7 @@ TEST 1  hybrid-aligned nematic (HAN) cell, 1D, strong anchoring
 TEST 2  2D strip, WEAK planar anchoring at the bottom (uses the same FacetNormal-based surface
         energy as the rough-interface runs), homeotropic strong anchoring at the top.
         Rapini-Papoular torque balance:  K (pi/2 - th_s)/h = (W_RP/2) sin(2 th_s),  W_RP = Omega*K
-        PASS: numerical surface angle within 5% of the root of that equation.
+        PASS: numerical surface angle within 5% of the root of that equation
 """
 import numpy as np
 from scipy.optimize import brentq
