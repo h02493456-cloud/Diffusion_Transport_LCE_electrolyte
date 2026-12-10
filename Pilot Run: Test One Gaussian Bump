@@ -1,0 +1,68 @@
+"""
+Pilot run: ONE Gaussian bump on the Li interface.
+
+Cases: D_par/D_perp = r in {5, 0.2}, interface pretilt 0 (planar) / 45 / 90 (homeotropic), and BOTH top-wall
+anchorings.  The top wall sets the bulk director; running both separates the bulk-alignment effect from the
+interface-anchoring effect.   ff_max = peak of i_n / mean(i_n) along the interface (1 = perfectly uniform).
+
+Hypothesis H1 (to be TESTED, may be wrong):  planar interface anchoring + r>1 -> director tangent at the tip
+-> slow normal transport into the tip -> focusing REDUCED; homeotropic + r>1 -> INCREASED; r<1 flips the sign.
+"""
+import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from nlc import run_case, nodal_S_n
+
+Lx, H, xi, Omega, Wa = 4.0, 1.0, 0.04, 20.0, 3.0
+x = np.linspace(0, Lx, 401)
+h = 0.12 * np.exp(-(x - Lx / 2) ** 2 / (2 * 0.15 ** 2))      # bump: height 0.12, width 0.15
+
+cases = [(1.0, 0.0, "planar")]
+for top in ("planar", "homeotropic"):
+    cases += [(5.0, 0.0, top), (5.0, 45.0, top), (5.0, 90.0, top), (0.2, 0.0, top), (0.2, 90.0, top)]
+
+fig, axs = plt.subplots(1, 2, figsize=(11, 4), sharey=True)
+fields, ff_iso = {}, None
+for r, tp, top in cases:
+    m, f = run_case(x, h, xi, Omega, tp, top, r, Wa, H=H, model="Q", margin=0.5, return_fields=True)
+    o = np.argsort(f["x"])
+    fields[(r, tp, top)] = f
+    if r == 1.0:
+        ff_iso = m["ff_max"]
+        for a in axs:
+            a.plot(f["x"][o], f["i"][o] / m["mean_i"], "k", lw=2, label="isotropic")
+        info = ""
+    else:
+        a = axs[0] if top == "planar" else axs[1]
+        a.plot(f["x"][o], f["i"][o] / m["mean_i"], label=f"r={r:g}, pretilt={tp:.0f}°")
+        S, _ = nodal_S_n(f["fields"])
+        xyz = f["fields"].function_space.tabulate_dof_coordinates()
+        k = np.argmin(S)
+        info = f"  S_min at (x={xyz[k, 0]:.2f}, y={xyz[k, 1]:.2f})"
+    print(f"top={top:11s} r={r:4.1f} pretilt={tp:4.0f}  ff_max={m['ff_max']:.3f}  "
+          f"(iso {ff_iso:.3f})  asr_rel={m['asr_rel']:.3f}  S in [{m['S_min']:.2f},{m['S_max']:.2f}]{info}")
+for a, t in zip(axs, ("top wall PLANAR", "top wall HOMEOTROPIC")):
+    a.set_xlim(1.2, 2.8); a.set_xlabel("x"); a.set_title(t); a.legend(fontsize=7)
+axs[0].set_ylabel(r"$i_n/\langle i_n\rangle$")
+plt.tight_layout(); plt.savefig("week3_bump_current.png", dpi=150)
+
+# ---- director and S field (whole domain for S, zoom for the director)
+keys = [(5.0, 0.0, "planar"), (5.0, 90.0, "planar")]
+fig, axs = plt.subplots(2, 2, figsize=(11, 6))
+for row, key in enumerate(keys):
+    f = fields[key]; q = f["fields"]
+    S, n = nodal_S_n(q)
+    xyz = q.function_space.tabulate_dof_coordinates()
+    sel = (np.abs(xyz[:, 0] - Lx / 2) < 0.6) & (xyz[:, 1] < 0.45)
+    a = axs[row, 0]
+    qv = a.quiver(xyz[sel, 0], xyz[sel, 1], n[sel, 0], n[sel, 1], S[sel], pivot="mid", headwidth=0,
+                  headlength=0, headaxislength=0, scale=60, clim=(0.15, 0.6))
+    plt.colorbar(qv, ax=a, label="S")
+    a.plot(x, h, "k-"); a.set_xlim(Lx / 2 - 0.6, Lx / 2 + 0.6); a.set_ylim(0, 0.45)
+    a.set_title(f"director, r={key[0]:g}, pretilt={key[1]:.0f}°, top {key[2]}")
+    b = axs[row, 1]
+    sc = b.scatter(xyz[:, 0], xyz[:, 1], c=S, s=3, vmin=0.15, vmax=0.6)
+    plt.colorbar(sc, ax=b, label="S"); b.set_title("order parameter S, whole cell"); b.set_xlim(0, Lx)
+plt.tight_layout(); plt.savefig("week3_bump_director.png", dpi=150)
+print("Wrote week3_bump_current.png and week3_bump_director.png")
